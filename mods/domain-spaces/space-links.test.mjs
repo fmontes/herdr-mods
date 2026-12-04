@@ -35,11 +35,12 @@ const texts = node => typeof node === "string" ? [node] : (node?.kids ?? []).fla
 
 function fixture(spaces = [], aliases = {}, domainConfig, creation = {}) {
   const actions = [], overlays = [], notices = [];
+  const store = { [domains.DOMAIN_KEY]: domainConfig };
   const graphic = type => source => { const el = element(type); el.source = source; return el; };
   const context = {
     ...domains, ...names, ...sidebar, View: class {}, spaces: () => spaces, machines: () => [], run: (...args) => actions.push(args),
-    shared: key => key === names.AGENT_ALIASES_KEY ? aliases : key === domains.DOMAIN_KEY ? domainConfig : undefined, localStorage: { setItem() {} },
-    setShared: (key, value) => { if (key === domains.DOMAIN_KEY) domainConfig = value; },
+    shared: key => key === names.AGENT_ALIASES_KEY ? aliases : store[key], localStorage: { setItem() {} },
+    setShared: (key, value) => { store[key] = value; },
     exec: creation.exec, notify: notice => notices.push(notice),
     openOverlay: options => overlays.push(options),
     div: () => element("div"), svg: graphic("svg"), image: graphic("image"),
@@ -51,8 +52,10 @@ function fixture(spaces = [], aliases = {}, domainConfig, creation = {}) {
   const Spaces = runInNewContext(`${source}\nSpaces`, context);
   const panel = new Spaces();
   const agentModel = sidebar.agentTree([], []);
-  Object.assign(panel, { pressed: null, prs: { get: () => null }, domainFolded: new Set(), domainFoldedReady: true, agentOrder: [], agentsBySpace: agentModel.bySpace, agentModel, subOpen: {}, machines: [], reconnecting: {}, shown: new Set(spaces.map(s => s.id)), machineScroll: { scroll_to_item() {} } });
-  return { panel, actions, overlays, notices, domainState: () => domains.domainState(domainConfig), setDomainState: value => { domainConfig = value; } };
+  Object.assign(panel, { pressed: null, prs: { get: () => null }, domainFolded: new Set(), treeFolded: new Set(), domainFoldedReady: true, agentOrder: [], agentsBySpace: agentModel.bySpace, agentModel, subOpen: {}, machines: [], reconnecting: {}, shown: new Set(spaces.map(s => s.id)), machineScroll: { scroll_to_item() {} } });
+  return { panel, actions, overlays, notices,
+    domainState: (machine = null) => domains.domainState(store[domains.domainKey(machine)]),
+    setDomainState: (value, machine = null) => { store[domains.domainKey(machine)] = value; } };
 }
 
 test("domain plus creates the exact new local space in that domain without toggling the header", async () => {
@@ -96,11 +99,12 @@ test("domain creation keeps the selected machine and latest assignments and igno
   f.panel.newDomainSpace({ id: "work" }, "remote", cx);
   assert.equal(commands.length, 1);
   assert.deepEqual(JSON.parse(commands[0][1][2]), { machine: "remote", focus: false });
-  f.setDomainState(domains.assignDomain(domains.domainState(), { w: { id: "elsewhere" } }, "business"));
+  f.setDomainState(domains.assignDomain(domains.domainState(), { w: { id: "remote/elsewhere" } }, "business"), "remote");
   complete({ code: 0, stdout: JSON.stringify({ space: "remote/new-space" }) });
   await tasks[0];
-  assert.equal(f.domainState().spaces["remote/new-space"], "work");
-  assert.equal(f.domainState().spaces.elsewhere, "business");
+  assert.equal(f.domainState("remote").spaces["remote/new-space"], "work");
+  assert.equal(f.domainState("remote").spaces["remote/elsewhere"], "business");
+  assert.equal(f.domainState().spaces["remote/new-space"], undefined);
   assert.equal(f.panel.creatingSpaces.size, 0);
 });
 
@@ -113,14 +117,14 @@ test("failed space creation leaves assignments and focus unchanged and permits r
   const cx = { notify() {}, spawn(task) { tasks.push(task(cx)); } };
   f.panel.newDomainSpace({ id: "work" }, "remote", cx);
   await tasks[0];
-  assert.deepEqual(f.domainState().spaces, {});
+  assert.deepEqual(f.domainState("remote").spaces, {});
   assert.equal(f.actions.length, 0);
   assert.match(f.notices[0].body, /Computer unavailable/);
   assert.equal(f.panel.creatingSpaces.size, 0);
   succeeds = true;
   f.panel.newDomainSpace({ id: "work" }, "remote", cx);
   await tasks[1];
-  assert.equal(f.domainState().spaces.created, "work");
+  assert.equal(f.domainState("remote").spaces.created, "work");
 });
 
 test("a domain removed during space creation safely falls back to Ungrouped", async () => {
@@ -232,9 +236,9 @@ test("sub-agent disclosures expand independently and route child clicks to a pre
   panel.subOpen.parent = false;
   const w = { id: "space" }, cx = { notify() {} };
   let view = { kids: panel.agentRows({ w }, {}) };
-  assert.ok(texts(view).includes("2 sub-agents"));
+  assert.ok(texts(find(view, "space-agent-parent")).includes("2"));
   assert.equal(find(view, "space-agent-running"), undefined);
-  find(view, "subagents-parent").events.click({}, cx);
+  find(view, "agent-fold-parent").events.click({}, { ...cx, stop_propagation() {} });
   view = { kids: panel.agentRows({ w }, {}) };
   assert.ok(texts(view).includes("Build implementation"));
   assert.ok(texts(view).includes("Running"));
