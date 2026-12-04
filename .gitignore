@@ -1,0 +1,4 @@
+# Herdr writes these into each mod folder for editors; they match the installed app.
+gpui-kit.d.ts
+jsconfig.json
+.DS_Store
