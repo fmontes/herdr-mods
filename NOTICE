@@ -1,0 +1,10 @@
+herdr-mods
+
+domain-spaces, my-space-menu, my-files and go-to started as copies of
+Herdr's shipped mods (spaces, menu, files and picker), which are licensed
+under the Apache License, Version 2.0. They have been modified; the
+`cloned_from` field in each mod.json names the original and its version.
+
+mods/markdown/vendor/mermaid.min.js is mermaid 12.3.0
+(https://github.com/mermaid-js/mermaid), licensed under the MIT License.
+See mods/markdown/vendor/LICENSE-mermaid.txt.
